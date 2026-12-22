@@ -6,11 +6,11 @@
 
 - **Silent actuation.** TMC2130 StealthChop removes the audible whine of A4988/DRV8825-class drivers.
 - **Dual presence radar.** One **LD2410** on each side (inside and outside), each parsed with a staleness guard. The firmware keeps an LD2450 parser too, so a multi-target LD2450 can go into the inside channel without code changes.
-- **Pre-emptive anti-pinch.** The ToF curtain stops and reverses the door *before* contact, not after.
+- **Anti-pinch.** A single ToF beam (VL53L1X) reverses a closing door when it reads an object closer than 350 mm, so it acts without contact. It needs `USE_TOF 1`.
 - **Secure at rest.** The backdrivable drivetrain is held closed by motor torque and resists a shove.
 - **Per-leaf end-stops.** Two independent switches (`END_STOP1`/`END_STOP2`), each separately enable-able, used for homing and as the closed ground truth.
 - **Directional pet counting.** Radar → ToF → radar pass detection keeps a live occupancy count.
-- **Smart-home native.** Zigbee Door Lock (access mode), Occupancy Sensing (occupied), and Analog Input (pet count) clusters. The radio profile is selected at build time.
+- **Zigbee.** Door Lock (locked or not), Multistate Output (access mode), Occupancy Sensing (occupied) and Analog Input (pet count) clusters. The radio profile is selected at build time.
 
 ## Pet counting
 
@@ -28,7 +28,7 @@ A pass counts only when the full sequence is seen within the timeouts: one side'
 | Power | 12 V SMPS → **LM2596** buck → 5 V | 12 V to drivers, 5 V to MCU + sensors; 1000 µF back-EMF caps per driver |
 | Panel | Steel-faced **20 mm PIR foam** + rubber gasket | R ≈ 0.87 m²·K/W; overlapping bi-parting panels with perimeter seal |
 
-A full Bill of Materials and the design rationale for every part choice are in the project documentation.
+The full bill of materials and the rationale for each part are not in this repo.
 
 ## Radar slots and the LD2450 option
 

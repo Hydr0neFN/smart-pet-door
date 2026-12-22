@@ -2,7 +2,7 @@
 
 # Configuration
 
-Key compile-time options at the top of [`src/main.cpp`](../src/main.cpp):
+Key compile-time options at the top of [`src/main.cpp`](../src/main.cpp). The values are the ones committed in the repo:
 
 | Macro | Default | Purpose |
 |---|---|---|
@@ -10,9 +10,9 @@ Key compile-time options at the top of [`src/main.cpp`](../src/main.cpp):
 | `USE_RADAR_IN` / `USE_RADAR_OUT` | `1` / `1` | Enable each radar slot; disabling the inside radar frees UART0 for the CH340 console |
 | `TEST_TIMED_CYCLE` | derived | `(!USE_RADAR_IN && !USE_RADAR_OUT)` — both radars off ⇒ timed open/close cycle; any radar on ⇒ radar-driven. No separate flag to forget |
 | `MOTOR_SELFTEST` | `0` | `1` = jog each leaf at boot, log commanded vs reported position (isolate a dead leaf: wiring/VM vs step generation) |
-| `SENSOR_DEBUG` | `0` | `1` = stream raw ToF + radar readings (~4 Hz, incl. `rx`/`good`/`bad` frame counts) and skip the door FSM — sensor bring-up/aiming |
+| `SENSOR_DEBUG` | `1` | `1` = stream raw ToF + radar readings (~4 Hz, incl. `rx`/`good`/`bad` frame counts) and skip the door FSM — sensor bring-up/aiming. Set `0` to run the door |
 | `USE_END_STOP1` / `USE_END_STOP2` (`END_STOP1`/`END_STOP2`) | `0` / `0` | Enable each per-leaf closed switch once wired |
-| `USE_TOF` | `0` | Enable VL53L1X — required for anti-pinch **and** pet counting |
+| `USE_TOF` | `0` | Enable VL53L1X — required for anti-pinch **and** pet counting. Set `1` for normal use |
 | `OPEN_DEG` | `180` | Door open angle in degrees |
 | `RMS_CURRENT` | `800` | Motor run current (mA, IRUN) |
 | `IHOLD_MULT` | `0.3` | Standstill hold current as a fraction of run current |

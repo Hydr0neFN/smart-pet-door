@@ -1,96 +1,81 @@
 **English** · [繁體中文](README.zh-TW.md)
 
-# Smart Pet Door 🐾
+# Smart Pet Door
 
-<img width="1917" height="1078" alt="image" src="https://github.com/user-attachments/assets/cc415e5f-6828-416f-af6a-ca0d08f0b3f9" />
+A pet door that behaves like a real door. Two insulated leaves stay shut until a radar sees something walk up, then two stepper motors swing them open. It runs on an ESP32-C6 and was a Group 2 project at Hanze University of Applied Sciences. The repo is archived.
 
-A motor-driven pet door: it opens only when a radar confirms an animal, and stays sealed at rest.
+<img width="720" alt="The door with both leaves swung open and a dog looking through the opening" src="docs/img/door-open.jpg" />
 
-## At a glance
+Why bother: a plain flap leaves a gap in the wall all day, and heat goes through it. This one has 20 mm PIR foam panels with a rubber gasket (R ≈ 0.87 m²·K/W, computed from the foam thickness), and the motors stay powered at standstill to resist a push.
 
-| | |
-|---|---|
-| Problem | A passive flap leaves a permanent gap in the building envelope. HVAC demand can rise by 6%+ annually. |
-| What I built | An electronically actuated, thermally insulated pet door. Two mmWave radars watch each side. A ToF safety curtain stops the closing leaf before contact. Two TMC2130-driven stepper motors move the leaves silently. |
-| Result | No measured result in the old README. Key defaults: door open angle 180°. Close delay 3000 ms (radar clear). Run current 800 mA, hold current 0.3 × run. |
-| Stack | ESP32-C6 DevKitM-1, Arduino-ESP32 v3.x (pioarduino fork) under PlatformIO, Zigbee (Door Lock + Occupancy Sensing + Analog Input) or Wi-Fi telnet logs, AccelStepper, TMCStepper, Adafruit VL53L1X |
-| Status | archived |
-| My role | Group 2 member (Hanze University of Applied Sciences) |
+## How the door decides
 
-## How it works
+One **LD2410** 24 GHz radar looks inside, one looks outside. The access mode says which side may open the door. A **VL53L1X** time-of-flight (ToF) sensor looks down the doorway and reverses the door if something is in the way while it closes.
 
-A pair of **24 GHz mmWave radars** (one **LD2410** per side) watches the threshold. When a radar detects a target approaching, and the access mode permits that direction, the controller opens the door. After the field is clear for a hold delay, the door closes.
-
-```
-        radar present (mode-gated)        reached open angle
-CLOSED ───────────────────────► OPENING ───────────────────► OPEN
-   ▲                                                            │
-   │ both leaves shut (end-stop or pos 0)        clear + delay  │
-   │                                                            ▼
-   └──────────────── CLOSING ◄─────────────────────────────────┘
-                        │
-       ToF obstruction  │  → reverse → OPENING  (anti-pinch)
+```mermaid
+stateDiagram-v2
+    direction TB
+    [*] --> CLOSED
+    CLOSED --> OPENING : radar on an allowed side
+    OPENING --> OPEN : leaves at 180°
+    OPEN --> CLOSING : side clear for 3 s
+    CLOSING --> CLOSED : both leaves shut
+    CLOSING --> OPENING : ToF sees an obstacle
+    OPENING --> CLOSING : mode set to LOCKED
 ```
 
-Two NEMA 17 motors sit back-to-back at the hinge and run in mirror, so the bi-parting panels act as one aperture. A **VL53L1X ToF sensor** at the gate is the invisible safety curtain. Any obstruction during closing reverses the door. The same beam gives the mid-gate "crossing" event used to count pets.
+With the motion settings in the code (800 steps/s, 400 steps/s², 1/16 microstepping) a 180° swing takes 4 s. That is arithmetic, not a stopwatch.
 
-## The engineering story
+## Counting the pets
 
-- **Symptom: one leaf did not move.** FastAccelStepper's hardware step generation left one leaf dead on the ESP32-C6.
-- **Cause.** Not stated. AccelStepper has no peripheral-channel limits.
-- **Fix.** Motion moved to **AccelStepper**: software STEP/DIR pulses on any GPIO, no peripheral-channel limits. The TMC2130s are still set up over SPI for StealthChop.
-- **Symptom: a closing door could pinch a pet.**
-- **Fix.** The ToF curtain acts before contact, not after. It is tier 1 of the safety plan. Radar presence-hold (tier 2) keeps the door open while the pet is there. Tier 3, StallGuard, was dropped.
-- **Symptom: hubs could not see the access mode.** The 4 modes first sat in a manufacturer-specific attribute. Generic hubs cannot read it.
-- **Fix.** The modes now use a standard Multistate Output cluster. Hubs show it as a 4-option select.
-- **What stays open.** OTA, an optional LD2450 on the inside slot (for target-coordinate direction inference, to refine count accuracy), and the Matter-over-Thread migration.
+The same ToF beam splits "somebody walked past a radar" from "somebody went through". A pass counts only if one radar fires, then the beam breaks, then the radar on the other side sees it.
 
-## Build / run
+```mermaid
+flowchart TD
+    I["Idle"] -->|"only one side's radar"| A["Armed: direction known"]
+    A -->|"beam breaks within 4 s"| C["In the doorway"]
+    A -->|"nothing"| I
+    C -->|"beam clear, far radar sees it"| N["Count +1 in / -1 out"]
+    C -->|"3 s with no far radar, or 8 s in the beam"| I
+    N -->|"1.5 s cooldown"| I
+```
 
-Requires [PlatformIO](https://platformio.org/) (CLI or the VS Code extension). The C6 board is **not** in the official `espressif32` platform (Arduino-ESP32 v2.x), so `platformio.ini` pins the [pioarduino](https://github.com/pioarduino/platform-espressif32) fork (Arduino-ESP32 v3.x). Dependencies (`TMCStepper`, `AccelStepper`, `Adafruit VL53L1X`) resolve on first build.
+The count never goes below 0. Over Zigbee it shows up as "occupied" plus a number.
 
-Pick a radio profile with the build env. Each env sets the `RADIO_MODE` flag.
+## Things that bit us in bring-up
+
+- **One leaf never moved.** With FastAccelStepper the second motor took no steps, so the door sat in OPENING forever, although its driver answered fine over SPI. We suspected the hardware step-generation channels on the C6 and moved to AccelStepper, which pulses STEP/DIR from software on any GPIO.
+- **A "healthy" driver with no motor power.** The TMC2130 reports its version over SPI even without the 12 V supply, because SPI runs from 3.3 V. The firmware now reads the charge-pump undervoltage flag and warns.
+- **The motors stuttered once a second.** That was the debug log: a blocking telnet write stalled the loop that generates the step pulses. The log now drops a line rather than wait.
+
+## Build and run
+
+You need [PlatformIO](https://platformio.org/). The official `espressif32` platform has no Arduino support for the C6, so `platformio.ini` pins the [pioarduino](https://github.com/pioarduino/platform-espressif32) fork (Arduino-ESP32 v3.x).
+
+> **The committed code does not move the door.** `src/main.cpp` is left in sensor bring-up mode: `SENSOR_DEBUG 1` streams readings and skips the door logic, and `USE_TOF 0` turns off anti-pinch and counting. Set `SENSOR_DEBUG 0` and `USE_TOF 1` for the behaviour described above.
 
 ```bash
-# Build a profile
-pio run -e debug-wifi
-pio run -e deploy-zigbee
-
-# Flash + monitor (debug build over CH340, only valid when inside radar disabled)
-pio run -e deploy-zigbee -t upload
-pio device monitor -b 115200
+pio run -e debug-wifi                   # Wi-Fi telnet log, no Zigbee (default)
+pio run -e deploy-zigbee -t upload      # Zigbee end device
+pio device monitor -b 115200            # USB log, only with USE_RADAR_IN 0
 ```
 
-Wi-Fi builds log over telnet: connect to `petdoor.local:23` (or the device IP). The boot backlog is replayed to a late-joining client.
+For the Wi-Fi builds, put your network into `WIFI_SSID` and `WIFI_PASS` in `src/main.cpp`, then connect to `petdoor.local:23`. A client that connects late first gets the last 2 KB of the log.
 
-## Repo layout
+The inside radar sits on UART0, the same pins as the USB-serial console. Once it is wired, only the Wi-Fi builds have a live log, over telnet.
 
-```
-.
-├── platformio.ini          Three build envs (debug-wifi / deploy-zigbee / debug-both)
-├── partitions_zigbee.csv   Single-app (no-OTA) 4MB layout for the Zigbee build
-├── src/
-│   ├── main.cpp            Firmware — dual-radar door FSM, pet counting, Zigbee
-│   └── ToF_Code.ino.ref    Standalone VL53L1X polling reference sketch
-├── include/                Project headers
-├── lib/                    Private libraries
-└── test/                   PlatformIO tests
-```
+## Limits
 
-## Limits and open items
+- **Zigbee hubs.** Lock state, occupancy and pet count use standard clusters. The 4-way access mode is a Multistate Output, which ZHA [does not support yet](https://github.com/zigpy/zha/issues/479) and Zigbee2MQTT does not pick up automatically, so a hub needs extra work to select it. No hub test is recorded in the repo. [Details](docs/zigbee.md).
+- **No OTA.** The Zigbee image does not fit twice into 4 MB of flash.
+- **No stall detection.** StallGuard does not work together with the quiet StealthChop mode, so obstacles are the ToF sensor's job.
 
-- **Console.** The inside radar sits on **UART0 (GPIO16/17)**, the same pins as the CH340 USB-serial console. The native USB-Serial-JTAG pins (GPIO12/13) are reused for MISO / END_STOP1. Once the inside radar is wired, the CH340 console is unavailable and **Wi-Fi telnet is the live log path**. The CH340 console works only when the inside radar is disabled (`USE_RADAR_IN 0`).
-- **No OTA.** The zboss image (~1.39 MB) overflows the stock dual-OTA `zigbee.csv` app slot (1.31 MB each) on a 4 MB flash. `partitions_zigbee.csv` trades OTA for one 2.5 MB app slot.
-- **Count accuracy is refinable.** The optional LD2450 on the inside slot is not built.
-- **Safety tier 3 is dropped.** StallGuard needs SpreadCycle and cannot coexist with the chosen StealthChop mode. ToF covers obstruction instead. Tiers 1–2 are implemented: anti-pinch reopen, and presence-hold.
-- **Open work.** OTA support (needs a larger flash or a slimmer Zigbee image to restore dual app slots) and the Matter-over-Thread migration.
+## More
 
-More detail:
-
-- [Hardware](docs/hardware.md): parts table, features, GPIO and console notes.
-- [Configuration](docs/configuration.md): the compile-time options and the bring-up aids.
-- [Zigbee, access modes and safety](docs/zigbee.md): the 4 access modes, the Zigbee endpoints, and the implementation notes.
-- [Roadmap and authors](docs/roadmap.md): what is done, what is open, and the group credits.
+- [Hardware](docs/hardware.md): parts, features, GPIO pin map.
+- [Configuration](docs/configuration.md): compile-time options and bring-up switches.
+- [Zigbee, access modes and safety](docs/zigbee.md): the 4 modes, the endpoints, implementation notes.
+- [Roadmap and authors](docs/roadmap.md): done, open, and who built it.
 
 ## License
 
