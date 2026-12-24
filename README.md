@@ -42,7 +42,7 @@ flowchart TD
 
 The count never goes below 0. Over Zigbee it shows up as "occupied" plus a number.
 
-## Things that bit us in bring-up
+## Faults found during bring-up
 
 - **One leaf never moved.** With FastAccelStepper the second motor took no steps, so the door sat in OPENING forever, although its driver answered fine over SPI. We suspected the hardware step-generation channels on the C6 and moved to AccelStepper, which pulses STEP/DIR from software on any GPIO.
 - **A "healthy" driver with no motor power.** The TMC2130 reports its version over SPI even without the 12 V supply, because SPI runs from 3.3 V. The firmware now reads the charge-pump undervoltage flag and warns.
